@@ -184,7 +184,7 @@ function RegistrationForm() {
           <div className="relative w-full max-w-md rounded-lg bg-white p-6 shadow-xl dark:bg-[#1a1a1a]">
             <div className="mb-4 flex items-center justify-between">
               <h2 className="text-lg font-semibold text-[#1b1b18] dark:text-[#EDEDEC]">
-                Add Customer to Queue
+                Add Customer
               </h2>
               <button
                 onClick={() => setIsModalOpen(false)}
@@ -221,12 +221,11 @@ function RegistrationForm() {
                   onChange={(e) => setFormData({...formData, priority: parseInt(e.target.value)})}
                   className="w-full rounded-md border border-[#19140035] px-3 py-2 text-sm text-[#1b1b18] focus:border-[#1915014a] focus:outline-none dark:border-[#3E3E3A] dark:bg-[#0a0a0a] dark:text-[#EDEDEC] dark:focus:border-[#62605b]"
                 >
-                  <option value="0">Normal (0)</option>
-                  <option value="1">Low Priority (1)</option>
-                  <option value="2">Medium Priority (2)</option>
-                  <option value="3">High Priority (3)</option>
-                  <option value="4">Urgent (4)</option>
-                  <option value="5">VIP (5)</option>
+                  <option value="1">Normal </option>
+                  <option value="2">Priority </option>
+                  <option value="3">Emergency </option>
+                  
+                  
                 </select>
                 <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
                   Higher priority customers will be served first

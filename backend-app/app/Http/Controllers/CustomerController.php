@@ -35,7 +35,7 @@ class CustomerController extends Controller
             'arrival_time' => 'required|date',
             'original_priority' => 'required|integer|min:1',
             'effective_priority' => 'required|integer|min:1',
-            'status' => 'required|string|in:waiting,serving,served,cancelled,no_show'
+            'status' => 'required|string|in:waiting,being served,cancelled,completed'
         ]);
 
         if ($validator->fails()) {
