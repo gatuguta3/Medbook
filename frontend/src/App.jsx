@@ -59,6 +59,79 @@ function RegistrationForm() {
     setFormData({ name: '', priority: 0 });
   };
 
+  const AddCustomerModal = ({ isModalOpen, setIsModalOpen, onCustomerAdded }) => {
+  const [formData, setFormData] = useState({
+    name: '',
+    priority: 'normal' // Changed to match backend expectations
+  });
+  const [isLoading, setIsLoading] = useState(false);
+  const [error, setError] = useState(null);
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    setIsLoading(true);
+    setError(null);
+
+    // Map priority numbers to strings
+    const priorityMap = {
+      1: 'normal',
+      2: 'priority',
+      3: 'emergency'
+    };
+
+    // Prepare the data to send to backend
+    const customerData = {
+      name: formData.name,
+      original_priority: priorityMap[formData.priority] || 'normal',
+      effective_priority: priorityMap[formData.priority] || 'normal',
+      arrival_time: new Date().toISOString(), // Current time
+      status: 'waiting'
+      // Don't send original_priority and effective_priority - let backend handle these
+      // Don't send status - backend will set it to 'waiting'
+    };
+
+    console.log('Sending data to backend:', customerData);
+
+    try {
+      const response = await axios.post('http://localhost:8000/api/customers', customerData, {
+        headers: {
+          'Content-Type': 'application/json',
+          'Accept': 'application/json'
+        }
+      });
+
+      console.log('Response:', response.data);
+
+      if (response.data.success) {
+        // Reset form
+        setFormData({ name: '', priority: 'normal' });
+        // Close modal
+        setIsModalOpen(false);
+        // Callback to parent component to refresh queue
+        if (onCustomerAdded) {
+          onCustomerAdded(response.data.data);
+        }
+      }
+    } catch (error) {
+      console.error('Error adding customer:', error);
+      
+      if (error.response) {
+        // The request was made and the server responded with a status code
+        // that falls out of the range of 2xx
+        setError(error.response.data.message || 'Failed to add customer');
+        console.error('Error response:', error.response.data);
+      } else if (error.request) {
+        // The request was made but no response was received
+        setError('No response from server. Please check your connection.');
+      } else {
+        // Something happened in setting up the request that triggered an Error
+        setError('Error setting up request: ' + error.message);
+      }
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
   return (
     <div className="w-full min-h-screen bg-[#FDFDFC] dark:bg-[#0a0a0a]">
       <div className="min-h-full">
@@ -252,6 +325,14 @@ function RegistrationForm() {
         </div>
       )}
     </div>
+  );
+}
+
+  return (
+    <AddCustomerModal
+      isModalOpen={isModalOpen}
+      setIsModalOpen={setIsModalOpen}
+    />
   );
 }
 
