@@ -32,7 +32,7 @@ class QueueController extends Controller
 
         // Get waiting customers - force fresh query
         $queue = Customer::where('status', self::STATUS_WAITING)
-            ->orderByRaw("FIELD(effective_priority, 'emergency', 'priority', 'normal')")
+            ->orderByRaw("FIELD(effective_priority, 'normal', 'priority', 'emergency')")
             ->orderBy('arrival_time', 'asc')
             ->get();
 
@@ -57,43 +57,8 @@ class QueueController extends Controller
         ], 200);
     }
 
-    /**
-     * Add a new customer to the queue
-     * POST /api/queue
-     */
-    public function store(Request $request)
-    {
-        $validator = Validator::make($request->all(), [
-            'name' => 'required|string|max:255',
-            'priority' => 'required|in:normal,priority,emergency',
-            'arrival_time' => 'nullable|date',
-        ]);
-
-        if ($validator->fails()) {
-            return response()->json([
-                'success' => false,
-                'errors' => $validator->errors()
-            ], 422);
-        }
-
-        // Set arrival time if not provided
-        $arrivalTime = $request->arrival_time ?? now();
-
-        // Create customer with waiting status
-        $customer = Customer::create([
-            'name' => $request->name,
-            'arrival_time' => $arrivalTime,
-            'original_priority' => $request->priority,
-            'effective_priority' => $request->priority,
-            'status' => self::STATUS_WAITING
-        ]);
-
-        return response()->json([
-            'success' => true,
-            'message' => 'Customer added to queue successfully',
-            'data' => $customer
-        ], 201);
-    }
+   
+   
 
     /**
      * Serve the next customer in queue

@@ -1,36 +1,78 @@
-import { useState } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
+import axios from 'axios';
+import toast, { Toaster } from 'react-hot-toast';
 
 function RegistrationForm() {
   const [activeTab, setActiveTab] = useState('queue');
   const [isModalOpen, setIsModalOpen] = useState(false);
-  const [formData, setFormData] = useState({
-    name: '',
-    priority: 0
-  });
+  const [queueCustomers, setQueueCustomers] = useState([]);
+  const [allCustomers, setAllCustomers] = useState([]);
+  const [initialLoading, setInitialLoading] = useState(true); // Only for first load
+  const [isRefreshing, setIsRefreshing] = useState(false); // For background refresh
+  const [error, setError] = useState(null);
+  const [servingCustomer, setServingCustomer] = useState(null);
 
-  // Static data for display
-  const queueCustomers = [
-    { id: 1, name: 'John Doe', arrival_time: new Date().toISOString(), effective_priority: 2, status: 'waiting' },
-    { id: 2, name: 'Jane Smith', arrival_time: new Date().toISOString(), effective_priority: 1, status: 'waiting' },
-    { id: 3, name: 'Bob Johnson', arrival_time: new Date().toISOString(), effective_priority: 3, status: 'called' },
-  ];
+  // Fetch queue data (without full-page loading)
+  const fetchQueueData = useCallback(async (showLoader = false) => {
+    try {
+      if (showLoader) {
+        setIsRefreshing(true);
+      }
+      
+      const response = await axios.get('http://localhost:8000/api/queue');
+      
+      if (response.data.success) {
+        setQueueCustomers(response.data.data.queue || []);
+        setServingCustomer(response.data.data.currently_serving || null);
+      }
+    } catch (error) {
+      console.error('Error fetching queue:', error);
+      // Only show error toast if not initial load
+      if (!showLoader) {
+        toast.error('Failed to refresh queue');
+      }
+    } finally {
+      setIsRefreshing(false);
+      setInitialLoading(false);
+    }
+  }, []);
 
-  const allCustomers = [
-    { id: 1, name: 'John Doe', arrival_time: new Date().toISOString(), effective_priority: 2, status: 'waiting' },
-    { id: 2, name: 'Jane Smith', arrival_time: new Date().toISOString(), effective_priority: 1, status: 'waiting' },
-    { id: 3, name: 'Bob Johnson', arrival_time: new Date().toISOString(), effective_priority: 3, status: 'called' },
-    { id: 4, name: 'Alice Brown', arrival_time: new Date().toISOString(), effective_priority: 0, status: 'completed' },
-    { id: 5, name: 'Charlie Wilson', arrival_time: new Date().toISOString(), effective_priority: 4, status: 'serving' },
-  ];
+  // Fetch all customers (without loading state)
+  const fetchAllCustomers = useCallback(async () => {
+    try {
+      const response = await axios.get('http://localhost:8000/api/customers');
+      
+      if (response.data.success) {
+        setAllCustomers(response.data.data || []);
+      }
+    } catch (error) {
+      console.error('Error fetching customers:', error);
+    }
+  }, []);
+
+  // Load data on component mount
+  useEffect(() => {
+    fetchQueueData(true); // Show loading only on first load
+    fetchAllCustomers();
+    
+    // Auto-refresh every 60 seconds (silent refresh)
+    const interval = setInterval(() => {
+      fetchQueueData(false); // Silent refresh
+      fetchAllCustomers();
+    }, 60000);
+    
+    return () => clearInterval(interval);
+  }, [fetchQueueData, fetchAllCustomers]);
 
   const getStatusBadge = (status) => {
     const statusStyles = {
-      waiting: 'bg-yellow-100 text-yellow-800',
-      called: 'bg-orange-100 text-orange-800',
-      serving: 'bg-blue-100 text-blue-800',
-      completed: 'bg-green-100 text-green-800',
-      cancelled: 'bg-red-100 text-red-800',
-      no_show: 'bg-gray-100 text-gray-800',
+      waiting: 'bg-yellow-100 text-yellow-800 dark:bg-yellow-900/20 dark:text-yellow-300',
+      called: 'bg-orange-100 text-orange-800 dark:bg-orange-900/20 dark:text-orange-300',
+      serving: 'bg-blue-100 text-blue-800 dark:bg-blue-900/20 dark:text-blue-300',
+      being_served: 'bg-blue-100 text-blue-800 dark:bg-blue-900/20 dark:text-blue-300',
+      completed: 'bg-green-100 text-green-800 dark:bg-green-900/20 dark:text-green-300',
+      cancelled: 'bg-red-100 text-red-800 dark:bg-red-900/20 dark:text-red-300',
+      no_show: 'bg-gray-100 text-gray-800 dark:bg-gray-900/20 dark:text-gray-300',
     };
     
     return statusStyles[status] || statusStyles.waiting;
@@ -52,46 +94,28 @@ function RegistrationForm() {
     });
   };
 
-  const handleSubmit = (e) => {
-    e.preventDefault();
-    console.log('Form submitted:', formData);
-    setIsModalOpen(false);
-    setFormData({ name: '', priority: 0 });
+  const getPriorityBadge = (priority) => {
+    const priorityStyles = {
+      1: 'bg-gray-100 text-gray-800 dark:bg-gray-900/20 dark:text-gray-300',
+      2: 'bg-blue-100 text-blue-800 dark:bg-blue-900/20 dark:text-blue-300',
+      3: 'bg-red-100 text-red-800 dark:bg-red-900/20 dark:text-red-300',
+    };
+    
+    const priorityLabels = {
+      1: 'Normal',
+      2: 'Priority',
+      3: 'Emergency',
+    };
+    
+    return (
+      <span className={`inline-flex items-center justify-center rounded-full px-3 py-1 text-xs font-medium ${priorityStyles[priority] || priorityStyles[1]}`}>
+        {priorityLabels[priority] || priority}
+      </span>
+    );
   };
 
-  const AddCustomerModal = ({ isModalOpen, setIsModalOpen, onCustomerAdded }) => {
-  const [formData, setFormData] = useState({
-    name: '',
-    priority: 'normal' // Changed to match backend expectations
-  });
-  const [isLoading, setIsLoading] = useState(false);
-  const [error, setError] = useState(null);
-
-  const handleSubmit = async (e) => {
-    e.preventDefault();
-    setIsLoading(true);
-    setError(null);
-
-    // Map priority numbers to strings
-    const priorityMap = {
-      1: 'normal',
-      2: 'priority',
-      3: 'emergency'
-    };
-
-    // Prepare the data to send to backend
-    const customerData = {
-      name: formData.name,
-      original_priority: priorityMap[formData.priority] || 'normal',
-      effective_priority: priorityMap[formData.priority] || 'normal',
-      arrival_time: new Date().toISOString(), // Current time
-      status: 'waiting'
-      // Don't send original_priority and effective_priority - let backend handle these
-      // Don't send status - backend will set it to 'waiting'
-    };
-
-    console.log('Sending data to backend:', customerData);
-
+  // Handle adding customer - refresh only queue data
+  const handleAddCustomer = async (customerData) => {
     try {
       const response = await axios.post('http://localhost:8000/api/customers', customerData, {
         headers: {
@@ -100,37 +124,152 @@ function RegistrationForm() {
         }
       });
 
-      console.log('Response:', response.data);
-
       if (response.data.success) {
-        // Reset form
-        setFormData({ name: '', priority: 'normal' });
-        // Close modal
+        // Silently refresh queue data
+        await fetchQueueData(false);
+        await fetchAllCustomers();
         setIsModalOpen(false);
-        // Callback to parent component to refresh queue
-        if (onCustomerAdded) {
-          onCustomerAdded(response.data.data);
-        }
+        toast.success('Customer added successfully!');
       }
     } catch (error) {
       console.error('Error adding customer:', error);
-      
-      if (error.response) {
-        // The request was made and the server responded with a status code
-        // that falls out of the range of 2xx
-        setError(error.response.data.message || 'Failed to add customer');
-        console.error('Error response:', error.response.data);
-      } else if (error.request) {
-        // The request was made but no response was received
-        setError('No response from server. Please check your connection.');
-      } else {
-        // Something happened in setting up the request that triggered an Error
-        setError('Error setting up request: ' + error.message);
-      }
-    } finally {
-      setIsLoading(false);
+      toast.error('Failed to add customer');
+      throw error;
     }
   };
+
+  // Function to handle completing the current serving
+const handleCompleteServing = async (customerId) => {
+  try {
+    const response = await fetch(`/api/queue/${customerId}/status`, {
+      method: 'PATCH',
+      headers: {
+        'Content-Type': 'application/json',
+        'Accept': 'application/json',
+      },
+      body: JSON.stringify({
+        status: 'served'
+      })
+    });
+
+    if (response.ok) {
+      const data = await response.json();
+      // Update your local state or refetch the queue
+      console.log('Customer marked as served:', data);
+      // Optionally refresh the queue
+      // fetchQueue();
+    } else {
+      console.error('Failed to complete service');
+    }
+  } catch (error) {
+    console.error('Error completing service:', error);
+  }
+};
+
+// Function to handle returning customer to queue
+const handleReturnToQueue = async (customerId) => {
+  try {
+    const response = await fetch(`/api/queue/${customerId}/status`, {
+      method: 'PATCH',
+      headers: {
+        'Content-Type': 'application/json',
+        'Accept': 'application/json',
+      },
+      body: JSON.stringify({
+        status: 'waiting'
+      })
+    });
+
+    if (response.ok) {
+      const data = await response.json();
+      // Update your local state or refetch the queue
+      console.log('Customer returned to queue:', data);
+      // Optionally refresh the queue
+      // fetchQueue();
+    } else {
+      console.error('Failed to return customer to queue');
+    }
+  } catch (error) {
+    console.error('Error returning to queue:', error);
+  }
+};
+
+
+// Function to serve the next customer
+const handleServeCustomer = async () => {
+  try {
+    const response = await fetch('http://localhost:8000/api/queue/serve-next', {
+      method: 'POST', // Changed from PATCH to POST
+      headers: {
+        'Content-Type': 'application/json',
+        'Accept': 'application/json',
+      },
+      // No body needed since the API automatically determines the next customer
+    });
+
+    if (response.ok) {
+      const data = await response.json();
+      console.log('Now serving:', data.data.name);
+      // Refresh the queue data
+      fetchQueueData();
+      fetchServingCustomer();
+    } else {
+      const errorData = await response.json();
+      console.error('Failed to serve customer:', errorData.message);
+      // Show error message to user
+      alert(errorData.message || 'Failed to serve customer');
+    }
+  } catch (error) {
+    console.error('Error serving customer:', error);
+  }
+};
+
+
+// Function to handle cancelling a customer
+const handleCancelCustomer = async (customerId) => {
+  if (!confirm('Are you sure you want to cancel this customer?')) {
+    return;
+  }
+
+  try {
+    const response = await fetch(`/api/queue/${customerId}/status`, {
+      method: 'PATCH',
+      headers: {
+        'Content-Type': 'application/json',
+        'Accept': 'application/json',
+      },
+      body: JSON.stringify({
+        status: 'cancelled'
+      })
+    });
+
+    if (response.ok) {
+      const data = await response.json();
+      console.log('Customer cancelled:', data);
+      // Refresh the queue data
+      // fetchQueueData();
+    } else {
+      console.error('Failed to cancel customer');
+    }
+  } catch (error) {
+    console.error('Error cancelling customer:', error);
+  }
+};
+
+
+
+
+  // Only show full-page loading on initial load
+  if (initialLoading) {
+    return (
+      <div className="flex items-center justify-center min-h-screen bg-[#FDFDFC] dark:bg-[#0a0a0a]">
+        <div className="text-center">
+          <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-gray-900 dark:border-white mx-auto"></div>
+          <p className="mt-4 text-lg text-[#1b1b18] dark:text-[#EDEDEC]">Loading queue...</p>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="w-full min-h-screen bg-[#FDFDFC] dark:bg-[#0a0a0a]">
@@ -144,12 +283,33 @@ function RegistrationForm() {
                   <h1 className="text-white text-lg font-semibold">Service Delivery</h1>
                 </div>
               </div>
-              <button 
-                onClick={() => setIsModalOpen(true)}
-                className="rounded-md bg-white/10 px-2.5 py-1.5 text-sm font-semibold text-white ring-1 ring-inset ring-white/5 hover:bg-white/20"
-              >
-                Add Customer
-              </button>
+              <div className="flex items-center gap-3">
+                {/* Refresh button with spinner */}
+                <button
+                  onClick={() => fetchQueueData(true)}
+                  disabled={isRefreshing}
+                  className="rounded-md bg-white/10 px-2.5 py-1.5 text-sm font-semibold text-white ring-1 ring-inset ring-white/5 hover:bg-white/20 disabled:opacity-50"
+                >
+                  {isRefreshing ? (
+                    <span className="flex items-center gap-2">
+                      <svg className="h-4 w-4 animate-spin" fill="none" viewBox="0 0 24 24">
+                        <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
+                        <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+                      </svg>
+                      Refreshing...
+                    </span>
+                  ) : (
+                    'Refresh'
+                  )}
+                </button>
+                
+                <button 
+                  onClick={() => setIsModalOpen(true)}
+                  className="rounded-md bg-white/10 px-2.5 py-1.5 text-sm font-semibold text-white ring-1 ring-inset ring-white/5 hover:bg-white/20"
+                >
+                  Add Customer
+                </button>
+              </div>
             </div>
           </div>
         </nav>
@@ -162,17 +322,62 @@ function RegistrationForm() {
                 {/* Status and Tabs Row */}
                 <div className="mb-6 flex items-center justify-between">
                   <div className="flex items-center gap-2">
-                    {queueCustomers.some(c => c.status === 'serving') ? (
-                      <span className="inline-flex items-center rounded-full bg-green-100 px-3 py-1 text-sm font-medium text-green-800 dark:bg-green-900 dark:text-green-100">
-                        <span className="mr-1.5 h-2 w-2 rounded-full bg-green-500"></span>
-                        {queueCustomers.find(c => c.status === 'serving')?.name} is being served
-                      </span>
-                    ) : (
-                      <span className="inline-flex items-center rounded-full bg-gray-100 px-3 py-1 text-sm font-medium text-gray-800 dark:bg-gray-900 dark:text-gray-100">
-                        <span className="mr-1.5 h-2 w-2 rounded-full bg-gray-500"></span>
-                        No one is being served
-                      </span>
-                    )}
+                    {servingCustomer ? (
+                        <div className="flex flex-col items-center gap-2">
+                          <span className="inline-flex items-center rounded-full bg-green-100 px-3 py-1 text-sm font-medium text-green-800 dark:bg-green-900 dark:text-green-100">
+                            <span className="mr-1.5 h-2 w-2 rounded-full bg-green-500"></span>
+                            {servingCustomer.name} is being served
+                          </span>
+                          <div className="flex gap-2">
+                            {/* Complete button - icon only */}
+                            <button
+                              onClick={() => handleCompleteServing(servingCustomer.id)}
+                              className="p-2 rounded-full bg-green-600 text-white hover:bg-green-700 focus:outline-none focus:ring-2 focus:ring-green-500 focus:ring-offset-2 transition-colors duration-200"
+                              title="Complete service"
+                            >
+                              <svg 
+                                className="h-5 w-5" 
+                                fill="none" 
+                                stroke="currentColor" 
+                                viewBox="0 0 24 24"
+                              >
+                                <path 
+                                  strokeLinecap="round" 
+                                  strokeLinejoin="round" 
+                                  strokeWidth={2} 
+                                  d="M5 13l4 4L19 7"
+                                />
+                              </svg>
+                            </button>
+
+                            {/* Return to queue button - icon only */}
+                            <button
+                              onClick={() => handleReturnToQueue(servingCustomer.id)}
+                              className="p-2 rounded-full bg-yellow-600 text-white hover:bg-yellow-700 focus:outline-none focus:ring-2 focus:ring-yellow-500 focus:ring-offset-2 transition-colors duration-200"
+                              title="Return to queue"
+                            >
+                              <svg 
+                                className="h-5 w-5" 
+                                fill="none" 
+                                stroke="currentColor" 
+                                viewBox="0 0 24 24"
+                              >
+                                <path 
+                                  strokeLinecap="round" 
+                                  strokeLinejoin="round" 
+                                  strokeWidth={2} 
+                                  d="M11 15l-3-3m0 0l3-3m-3 3h8M3 12a9 9 0 1118 0 9 9 0 01-18 0z"
+                                />
+                              </svg>
+                            </button>
+                          </div>
+                        </div>
+                      ) : (
+                        <span className="inline-flex items-center rounded-full bg-gray-100 px-3 py-1 text-sm font-medium text-gray-800 dark:bg-gray-900 dark:text-gray-100">
+                          <span className="mr-1.5 h-2 w-2 rounded-full bg-gray-500"></span>
+                          No one is being served
+                        </span>
+                      )}
                   </div>
                   
                   {/* Tab Bar */}
@@ -200,8 +405,13 @@ function RegistrationForm() {
                   </div>
                 </div>
 
-                {/* Table Container */}
-                <div className="overflow-hidden rounded-lg border border-[#19140035] dark:border-[#3E3E3A]">
+                {/* Table Container with refresh indicator */}
+                <div className="relative overflow-hidden rounded-lg border border-[#19140035] dark:border-[#3E3E3A]">
+                  {/* Subtle loading indicator for background refresh */}
+                  {isRefreshing && (
+                    <div className="absolute top-0 left-0 right-0 h-0.5 bg-blue-500 animate-pulse"></div>
+                  )}
+                  
                   <table className="w-full text-left text-sm">
                     <thead className="bg-[#1914000a] dark:bg-[#EDEDEC0a]">
                       <tr>
@@ -209,33 +419,86 @@ function RegistrationForm() {
                         <th className="w-1/4 px-4 py-3 font-medium">Arrival Time</th>
                         <th className="w-1/4 px-4 py-3 font-medium">Priority</th>
                         <th className="w-1/4 px-4 py-3 font-medium">Status</th>
+                        <th className="w-1/4 px-4 py-3 font-medium">Actions</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-[#19140035] dark:divide-[#3E3E3A]">
-                      {(activeTab === 'queue' ? queueCustomers : allCustomers).map((customer) => (
-                        <tr key={customer.id} className="hover:bg-[#19140005] dark:hover:bg-[#EDEDEC05]">
-                          <td className="px-4 py-3 font-medium text-[#1b1b18] dark:text-[#EDEDEC]">
-                            {customer.name}
-                          </td>
-                          <td className="px-4 py-3 text-[#1b1b18] dark:text-[#EDEDEC]">
-                            {activeTab === 'queue' 
-                              ? formatTime(customer.arrival_time)
-                              : formatDateTime(customer.arrival_time)
-                            }
-                          </td>
-                          <td className="px-4 py-3">
-                            <span className="inline-flex items-center justify-center w-8 h-8 rounded-full bg-[#1914000a] dark:bg-[#EDEDEC0a] text-sm font-semibold">
-                              {customer.effective_priority}
-                            </span>
-                          </td>
-                          <td className="px-4 py-3">
-                            <span className={`inline-flex rounded-full px-2 py-1 text-xs font-medium ${getStatusBadge(customer.status)}`}>
-                              {customer.status.charAt(0).toUpperCase() + customer.status.slice(1)}
-                            </span>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
+                    {(activeTab === 'queue' ? queueCustomers : allCustomers).map((customer, index) => (
+                      <tr key={customer.id} className="hover:bg-[#19140005] dark:hover:bg-[#EDEDEC05]">
+                        <td className="px-4 py-3 font-medium text-[#1b1b18] dark:text-[#EDEDEC]">
+                          {customer.name}
+                        </td>
+                        <td className="px-4 py-3 text-[#1b1b18] dark:text-[#EDEDEC]">
+                          {activeTab === 'queue' 
+                            ? formatTime(customer.arrival_time)
+                            : formatDateTime(customer.arrival_time)
+                          }
+                        </td>
+                        <td className="px-4 py-3">
+                          {getPriorityBadge(customer.effective_priority)}
+                        </td>
+                        <td className="px-4 py-3">
+                          <span className={`inline-flex rounded-full px-2 py-1 text-xs font-medium ${getStatusBadge(customer.status)}`}>
+                            {customer.status.split('_').map(word => 
+                              word.charAt(0).toUpperCase() + word.slice(1)
+                            ).join(' ')}
+                          </span>
+                        </td>
+                        <td className="px-4 py-3">
+                        {activeTab === 'queue' && (
+                          <div className="flex items-center gap-2">
+                            {/* Serve button - only for first customer in queue */}
+                            {index === 0 && (
+                              <button
+                                onClick={() => handleServeCustomer(customer.id)}
+                                className="p-1.5 rounded-md bg-green-600 text-white hover:bg-green-700 focus:outline-none focus:ring-2 focus:ring-green-500 focus:ring-offset-2 transition-colors duration-200"
+                                title="Serve this customer"
+                              >
+                                <svg 
+                                  className="h-4 w-4" 
+                                  fill="none" 
+                                  stroke="currentColor" 
+                                  viewBox="0 0 24 24"
+                                >
+                                  <path 
+                                    strokeLinecap="round" 
+                                    strokeLinejoin="round" 
+                                    strokeWidth={2} 
+                                    d="M13 10V3L4 14h7v7l9-11h-7z"
+                                  />
+                                </svg>
+                              </button>
+                            )}
+                            
+                            {/* Cancel button - for all customers in queue */}
+                            <button
+                              onClick={() => handleCancelCustomer(customer.id)}
+                              className="p-1.5 rounded-md bg-red-600 text-white hover:bg-red-700 focus:outline-none focus:ring-2 focus:ring-red-500 focus:ring-offset-2 transition-colors duration-200"
+                              title="Cancel this customer"
+                            >
+                              <svg 
+                                className="h-4 w-4" 
+                                fill="none" 
+                                stroke="currentColor" 
+                                viewBox="0 0 24 24"
+                              >
+                                <path 
+                                  strokeLinecap="round" 
+                                  strokeLinejoin="round" 
+                                  strokeWidth={2} 
+                                  d="M6 18L18 6M6 6l12 12"
+                                />
+                              </svg>
+                            </button>
+                          </div>
+                        )}
+                        {activeTab !== 'queue' && (
+                          <span className="text-xs text-gray-400 dark:text-gray-500">—</span>
+                        )}
+                      </td>
+                      </tr>
+                    ))}
+                  </tbody>
                   </table>
                 </div>
               </div>
@@ -244,95 +507,179 @@ function RegistrationForm() {
         </main>
       </div>
 
-      {/* Modal */}
-      {isModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center">
-          {/* Backdrop */}
-          <div 
-            className="absolute inset-0 bg-black bg-opacity-50"
-            onClick={() => setIsModalOpen(false)}
-          ></div>
-          
-          {/* Modal Content */}
-          <div className="relative w-full max-w-md rounded-lg bg-white p-6 shadow-xl dark:bg-[#1a1a1a]">
-            <div className="mb-4 flex items-center justify-between">
-              <h2 className="text-lg font-semibold text-[#1b1b18] dark:text-[#EDEDEC]">
-                Add Customer
-              </h2>
-              <button
-                onClick={() => setIsModalOpen(false)}
-                className="text-[#1b1b18] hover:text-[#62605b] dark:text-[#EDEDEC] dark:hover:text-[#a1a09a]"
-              >
-                <svg className="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
-                </svg>
-              </button>
-            </div>
-            
-            <form onSubmit={handleSubmit} className="space-y-4">
-              <div>
-                <label className="mb-1 block text-sm font-medium text-[#1b1b18] dark:text-[#EDEDEC]">
-                  Customer Name
-                </label>
-                <input
-                  type="text"
-                  value={formData.name}
-                  onChange={(e) => setFormData({...formData, name: e.target.value})}
-                  required
-                  className="w-full rounded-md border border-[#19140035] px-3 py-2 text-sm text-[#1b1b18] focus:border-[#1915014a] focus:outline-none dark:border-[#3E3E3A] dark:bg-[#0a0a0a] dark:text-[#EDEDEC] dark:focus:border-[#62605b]"
-                  placeholder="Enter customer name"
-                  autoFocus
-                />
-              </div>
-              
-              <div>
-                <label className="mb-1 block text-sm font-medium text-[#1b1b18] dark:text-[#EDEDEC]">
-                  Priority Level
-                </label>
-                <select
-                  value={formData.priority}
-                  onChange={(e) => setFormData({...formData, priority: parseInt(e.target.value)})}
-                  className="w-full rounded-md border border-[#19140035] px-3 py-2 text-sm text-[#1b1b18] focus:border-[#1915014a] focus:outline-none dark:border-[#3E3E3A] dark:bg-[#0a0a0a] dark:text-[#EDEDEC] dark:focus:border-[#62605b]"
-                >
-                  <option value="1">Normal </option>
-                  <option value="2">Priority </option>
-                  <option value="3">Emergency </option>
-                  
-                  
-                </select>
-                <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
-                  Higher priority customers will be served first
-                </p>
-              </div>
-              
-              <div className="flex justify-end gap-3 pt-4">
-                <button
-                  type="button"
-                  onClick={() => setIsModalOpen(false)}
-                  className="rounded-md border border-[#19140035] px-4 py-2 text-sm text-[#1b1b18] hover:border-[#1915014a] dark:border-[#3E3E3A] dark:text-[#EDEDEC] dark:hover:border-[#62605b]"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  className="rounded-md bg-[#1b1b18] px-4 py-2 text-sm font-medium text-white hover:bg-[#2a2a25] dark:bg-[#EDEDEC] dark:text-[#1b1b18] dark:hover:bg-[#d4d4d0]"
-                >
-                  Add to Queue
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
+      {/* Modal - Add Customer */}
+      {isModalOpen && <AddCustomerModal 
+        isModalOpen={isModalOpen}
+        setIsModalOpen={setIsModalOpen}
+        onCustomerAdded={handleAddCustomer}
+      />}
+
+      {/* Toast Container */}
+      <Toaster 
+        position="bottom-center"
+        toastOptions={{
+          duration: 4000,
+          style: {
+            background: '#363636',
+            color: '#fff',
+            padding: '16px',
+            borderRadius: '8px',
+          },
+          success: {
+            duration: 3000,
+            iconTheme: {
+              primary: '#4ade80',
+              secondary: '#fff',
+            },
+          },
+          error: {
+            duration: 5000,
+            iconTheme: {
+              primary: '#ef4444',
+              secondary: '#fff',
+            },
+          },
+        }}
+      />
     </div>
   );
 }
 
+// Separate Modal Component
+function AddCustomerModal({ isModalOpen, setIsModalOpen, onCustomerAdded }) {
+  const [formData, setFormData] = useState({
+    name: '',
+    priority: 1
+  });
+  const [isLoading, setIsLoading] = useState(false);
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    setIsLoading(true);
+
+    const customerData = {
+      name: formData.name,
+      arrival_time: new Date().toISOString(),
+      original_priority: parseInt(formData.priority),
+      effective_priority: parseInt(formData.priority),
+      status: 'waiting'
+    };
+
+    try {
+      const response = await axios.post('http://localhost:8000/api/customers', customerData, {
+        headers: {
+          'Content-Type': 'application/json',
+          'Accept': 'application/json'
+        }
+      });
+
+      if (response.data.success) {
+        setFormData({ name: '', priority: 1 });
+        setIsModalOpen(false);
+        
+        if (onCustomerAdded) {
+          await onCustomerAdded(response.data.data);
+        }
+      }
+    } catch (error) {
+      console.error('Error adding customer:', error);
+      
+      let errorMessage = 'Failed to add customer';
+      
+      if (error.response) {
+        if (error.response.data.errors) {
+          const errors = error.response.data.errors;
+          errorMessage = Object.values(errors)[0][0];
+        } else {
+          errorMessage = error.response.data.message || 'Server error occurred';
+        }
+      } else if (error.request) {
+        errorMessage = 'No response from server. Please check your connection.';
+      }
+      
+      toast.error(errorMessage);
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
   return (
-    <AddCustomerModal
-      isModalOpen={isModalOpen}
-      setIsModalOpen={setIsModalOpen}
-    />
+    <div className="fixed inset-0 z-50 flex items-center justify-center">
+      {/* Backdrop */}
+      <div 
+        className="absolute inset-0 bg-black bg-opacity-50"
+        onClick={() => setIsModalOpen(false)}
+      ></div>
+      
+      {/* Modal Content */}
+      <div className="relative w-full max-w-md rounded-lg bg-white p-6 shadow-xl dark:bg-[#1a1a1a]">
+        <div className="mb-4 flex items-center justify-between">
+          <h2 className="text-lg font-semibold text-[#1b1b18] dark:text-[#EDEDEC]">
+            Add Customer
+          </h2>
+          <button
+            onClick={() => setIsModalOpen(false)}
+            className="text-[#1b1b18] hover:text-[#62605b] dark:text-[#EDEDEC] dark:hover:text-[#a1a09a]"
+          >
+            <svg className="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+            </svg>
+          </button>
+        </div>
+        
+        <form onSubmit={handleSubmit} className="space-y-4">
+          <div>
+            <label className="mb-1 block text-sm font-medium text-[#1b1b18] dark:text-[#EDEDEC]">
+              Customer Name
+            </label>
+            <input
+              type="text"
+              value={formData.name}
+              onChange={(e) => setFormData({...formData, name: e.target.value})}
+              required
+              className="w-full rounded-md border border-[#19140035] px-3 py-2 text-sm text-[#1b1b18] focus:border-[#1915014a] focus:outline-none dark:border-[#3E3E3A] dark:bg-[#0a0a0a] dark:text-[#EDEDEC] dark:focus:border-[#62605b]"
+              placeholder="Enter customer name"
+              autoFocus
+            />
+          </div>
+          
+          <div>
+            <label className="mb-1 block text-sm font-medium text-[#1b1b18] dark:text-[#EDEDEC]">
+              Priority Level
+            </label>
+            <select
+              value={formData.priority}
+              onChange={(e) => setFormData({...formData, priority: parseInt(e.target.value)})}
+              className="w-full rounded-md border border-[#19140035] px-3 py-2 text-sm text-[#1b1b18] focus:border-[#1915014a] focus:outline-none dark:border-[#3E3E3A] dark:bg-[#0a0a0a] dark:text-[#EDEDEC] dark:focus:border-[#62605b]"
+            >
+              <option value={1}>Normal</option>
+              <option value={2}>Priority</option>
+              <option value={3}>Emergency</option>
+            </select>
+            <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
+              Higher priority customers will be served first
+            </p>
+          </div>
+          
+          <div className="flex justify-end gap-3 pt-4">
+            <button
+              type="button"
+              onClick={() => setIsModalOpen(false)}
+              className="rounded-md border border-[#19140035] px-4 py-2 text-sm text-[#1b1b18] hover:border-[#1915014a] dark:border-[#3E3E3A] dark:text-[#EDEDEC] dark:hover:border-[#62605b]"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={isLoading}
+              className="rounded-md bg-[#1b1b18] px-4 py-2 text-sm font-medium text-white hover:bg-[#2a2a25] dark:bg-[#EDEDEC] dark:text-[#1b1b18] dark:hover:bg-[#d4d4d0] disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              {isLoading ? 'Adding...' : 'Add to Queue'}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
   );
 }
 

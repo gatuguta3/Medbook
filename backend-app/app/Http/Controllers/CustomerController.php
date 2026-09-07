@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use Illuminate\Http\Request;
 use App\Models\Customer;
 use Illuminate\Support\Facades\Validator;
+use Carbon\Carbon;
 
 class CustomerController extends Controller
 {
@@ -13,8 +14,7 @@ class CustomerController extends Controller
      */
     public function index()
     {
-        //
-         $customers = customer::orderBy('effective_priority', 'asc')
+        $customers = Customer::orderBy('effective_priority', 'asc')
                             ->orderBy('arrival_time', 'asc')
                             ->get();
         
@@ -29,13 +29,12 @@ class CustomerController extends Controller
      */
     public function store(Request $request)
     {
-        //
-         $validator = Validator::make($request->all(), [
+        $validator = Validator::make($request->all(), [
             'name' => 'required|string|max:255',
             'arrival_time' => 'required|date',
             'original_priority' => 'required|integer|min:1',
             'effective_priority' => 'required|integer|min:1',
-            'status' => 'required|string|in:waiting,being served,cancelled,completed'
+            'status' => 'required|string|in:waiting,being_served,cancelled,completed' // Fixed: underscore
         ]);
 
         if ($validator->fails()) {
@@ -45,7 +44,22 @@ class CustomerController extends Controller
             ], 422);
         }
 
-        $customer = customer::create($request->all());
+        // Check for duplicate submission (same name within last 5 seconds)
+        $duplicate = Customer::where('name', $request->name)
+            ->where('arrival_time', '>=', Carbon::now()->subSeconds(5))
+            ->where('status', 'waiting')
+            ->first();
+
+        if ($duplicate) {
+            return response()->json([
+                'success' => true,
+                'message' => 'Customer already exists',
+                'data' => $duplicate,
+                'duplicate' => true
+            ], 200);
+        }
+
+        $customer = Customer::create($request->all());
 
         return response()->json([
             'success' => true,
@@ -53,7 +67,7 @@ class CustomerController extends Controller
             'data' => $customer
         ], 201);
     }
-
+   
     /**
      * Display the specified resource.
      */
