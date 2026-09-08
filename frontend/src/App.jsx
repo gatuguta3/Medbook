@@ -7,19 +7,23 @@ function RegistrationForm() {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [queueCustomers, setQueueCustomers] = useState([]);
   const [allCustomers, setAllCustomers] = useState([]);
-  const [initialLoading, setInitialLoading] = useState(true); // Only for first load
-  const [isRefreshing, setIsRefreshing] = useState(false); // For background refresh
+  const [initialLoading, setInitialLoading] = useState(true);
+  const [isRefreshing, setIsRefreshing] = useState(false);
   const [error, setError] = useState(null);
   const [servingCustomer, setServingCustomer] = useState(null);
 
-  // Fetch queue data (without full-page loading)
+  const API_BASE_URL = 'http://localhost:8000/api';
+
+  // Fetch queue data
   const fetchQueueData = useCallback(async (showLoader = false) => {
     try {
       if (showLoader) {
         setIsRefreshing(true);
       }
       
-      const response = await axios.get('http://localhost:8000/api/queue');
+      const response = await axios.get(`${API_BASE_URL}/queue`);
+      
+      console.log('Queue API Response:', response.data);
       
       if (response.data.success) {
         setQueueCustomers(response.data.data.queue || []);
@@ -27,20 +31,21 @@ function RegistrationForm() {
       }
     } catch (error) {
       console.error('Error fetching queue:', error);
-      // Only show error toast if not initial load
-      if (!showLoader) {
-        toast.error('Failed to refresh queue');
+      if (showLoader) {
+        toast.error('Failed to load queue');
       }
     } finally {
       setIsRefreshing(false);
       setInitialLoading(false);
     }
-  }, []);
+  }, [API_BASE_URL]);
 
-  // Fetch all customers (without loading state)
+  // Fetch all customers
   const fetchAllCustomers = useCallback(async () => {
     try {
-      const response = await axios.get('http://localhost:8000/api/customers');
+      const response = await axios.get(`${API_BASE_URL}/customers`);
+      
+      console.log('All Customers Response:', response.data);
       
       if (response.data.success) {
         setAllCustomers(response.data.data || []);
@@ -48,44 +53,187 @@ function RegistrationForm() {
     } catch (error) {
       console.error('Error fetching customers:', error);
     }
-  }, []);
+  }, [API_BASE_URL]);
 
   // Load data on component mount
   useEffect(() => {
-    fetchQueueData(true); // Show loading only on first load
+    fetchQueueData(true);
     fetchAllCustomers();
     
-    // Auto-refresh every 60 seconds (silent refresh)
     const interval = setInterval(() => {
-      fetchQueueData(false); // Silent refresh
+      fetchQueueData(false);
       fetchAllCustomers();
-    }, 60000);
+    }, 30000);
     
     return () => clearInterval(interval);
   }, [fetchQueueData, fetchAllCustomers]);
 
+  // Handle adding customer
+  const handleAddCustomer = async (customerData) => {
+    try {
+      const response = await axios.post(`${API_BASE_URL}/customers`, customerData, {
+        headers: {
+          'Content-Type': 'application/json',
+          'Accept': 'application/json'
+        }
+      });
+
+      if (response.data.success) {
+        setIsModalOpen(false);
+        toast.success('Customer added successfully!');
+        await fetchQueueData(false);
+        await fetchAllCustomers();
+      }
+    } catch (error) {
+      console.error('Error adding customer:', error);
+      toast.error('Failed to add customer');
+      throw error;
+    }
+  };
+
+  // Handle serving next customer
+  const handleServeNext = async () => {
+    try {
+      console.log('Serving next customer...');
+      
+      const response = await axios.post(`${API_BASE_URL}/queue/serve-next`, {}, {
+        headers: {
+          'Content-Type': 'application/json',
+          'Accept': 'application/json'
+        }
+      });
+      
+      console.log('Serve next response:', response.data);
+      
+      if (response.data.success) {
+        toast.success(`Now serving: ${response.data.data.name}`);
+        await fetchQueueData(false);
+        await fetchAllCustomers();
+      }
+    } catch (error) {
+      console.error('Error serving next:', error);
+      
+      if (error.response) {
+        // Server responded with error
+        toast.error(error.response.data.message || 'Failed to serve next customer');
+      } else if (error.request) {
+        // No response received
+        toast.error('No response from server. Check if backend is running.');
+      } else {
+        // Request setup error
+        toast.error('Error making request');
+      }
+    }
+  };
+
+  // Handle completing current service
+  const handleCompleteServing = async () => {
+    try {
+      console.log('Completing current service...');
+      
+      const response = await axios.post(`${API_BASE_URL}/queue/complete-current`, {}, {
+        headers: {
+          'Content-Type': 'application/json',
+          'Accept': 'application/json'
+        }
+      });
+      
+      console.log('Complete response:', response.data);
+      
+      if (response.data.success) {
+        toast.success('Service completed!');
+        await fetchQueueData(false);
+        await fetchAllCustomers();
+      }
+    } catch (error) {
+      console.error('Error completing service:', error);
+      
+      if (error.response) {
+        toast.error(error.response.data.message || 'Failed to complete service');
+      } else {
+        toast.error('Error completing service');
+      }
+    }
+  };
+
+  // Handle returning customer to queue
+  const handleReturnToQueue = async (customerId) => {
+    try {
+      const response = await axios.patch(`${API_BASE_URL}/queue/${customerId}`, {
+        status: 'waiting'
+      }, {
+        headers: {
+          'Content-Type': 'application/json',
+          'Accept': 'application/json'
+        }
+      });
+
+      if (response.data.success) {
+        toast.success('Customer returned to queue');
+        await fetchQueueData(false);
+        await fetchAllCustomers();
+      }
+    } catch (error) {
+      console.error('Error returning to queue:', error);
+      toast.error('Failed to return customer to queue');
+    }
+  };
+
+  // Handle cancelling customer
+  const handleCancelCustomer = async (customerId) => {
+    if (!window.confirm('Are you sure you want to cancel this customer?')) {
+      return;
+    }
+
+    try {
+      const response = await axios.delete(`${API_BASE_URL}/queue/${customerId}`);
+      
+      if (response.data.success) {
+        toast.success('Customer cancelled');
+        await fetchQueueData(false);
+        await fetchAllCustomers();
+      }
+    } catch (error) {
+      console.error('Error cancelling customer:', error);
+      toast.error('Failed to cancel customer');
+    }
+  };
+
+  // Get status badge
   const getStatusBadge = (status) => {
     const statusStyles = {
       waiting: 'bg-yellow-100 text-yellow-800 dark:bg-yellow-900/20 dark:text-yellow-300',
-      called: 'bg-orange-100 text-orange-800 dark:bg-orange-900/20 dark:text-orange-300',
-      serving: 'bg-blue-100 text-blue-800 dark:bg-blue-900/20 dark:text-blue-300',
       being_served: 'bg-blue-100 text-blue-800 dark:bg-blue-900/20 dark:text-blue-300',
       completed: 'bg-green-100 text-green-800 dark:bg-green-900/20 dark:text-green-300',
       cancelled: 'bg-red-100 text-red-800 dark:bg-red-900/20 dark:text-red-300',
-      no_show: 'bg-gray-100 text-gray-800 dark:bg-gray-900/20 dark:text-gray-300',
     };
     
     return statusStyles[status] || statusStyles.waiting;
   };
 
+  // Get status label
+  const getStatusLabel = (status) => {
+    const labels = {
+      waiting: 'Waiting',
+      being_served: 'Being Served',
+      completed: 'Completed',
+      cancelled: 'Cancelled',
+    };
+    return labels[status] || status;
+  };
+
+  // Format time
   const formatTime = (dateString) => {
+    if (!dateString) return '—';
     return new Date(dateString).toLocaleTimeString([], { 
       hour: '2-digit', 
       minute: '2-digit' 
     });
   };
 
+  // Format date time
   const formatDateTime = (dateString) => {
+    if (!dateString) return '—';
     return new Date(dateString).toLocaleString([], { 
       month: 'short', 
       day: 'numeric',
@@ -94,6 +242,7 @@ function RegistrationForm() {
     });
   };
 
+  // Get priority badge
   const getPriorityBadge = (priority) => {
     const priorityStyles = {
       1: 'bg-gray-100 text-gray-800 dark:bg-gray-900/20 dark:text-gray-300',
@@ -114,152 +263,34 @@ function RegistrationForm() {
     );
   };
 
-  // Handle adding customer - refresh only queue data
-  const handleAddCustomer = async (customerData) => {
-    try {
-      const response = await axios.post('http://localhost:8000/api/customers', customerData, {
-        headers: {
-          'Content-Type': 'application/json',
-          'Accept': 'application/json'
-        }
-      });
 
-      if (response.data.success) {
-        // Silently refresh queue data
-        await fetchQueueData(false);
-        await fetchAllCustomers();
-        setIsModalOpen(false);
-        toast.success('Customer added successfully!');
-      }
-    } catch (error) {
-      console.error('Error adding customer:', error);
-      toast.error('Failed to add customer');
-      throw error;
-    }
-  };
+  
 
-  // Function to handle completing the current serving
-const handleCompleteServing = async (customerId) => {
-  try {
-    const response = await fetch(`/api/queue/${customerId}/status`, {
-      method: 'PATCH',
-      headers: {
-        'Content-Type': 'application/json',
-        'Accept': 'application/json',
-      },
-      body: JSON.stringify({
-        status: 'served'
-      })
-    });
-
-    if (response.ok) {
-      const data = await response.json();
-      // Update your local state or refetch the queue
-      console.log('Customer marked as served:', data);
-      // Optionally refresh the queue
-      // fetchQueue();
-    } else {
-      console.error('Failed to complete service');
-    }
-  } catch (error) {
-    console.error('Error completing service:', error);
+const formatWaitingTime = (waitingTime) => {
+  if (!waitingTime) return '—';
+  
+  if (waitingTime.human_readable) {
+    return waitingTime.human_readable;
   }
+  
+  if (waitingTime.minutes !== undefined) {
+    // Round to nearest whole number
+    const totalMinutes = Math.floor(waitingTime.minutes);
+    
+    if (totalMinutes < 1) return 'Just arrived';
+    if (totalMinutes < 60) return `${totalMinutes} min`;
+    
+    const hours = Math.floor(totalMinutes / 60);
+    const minutes = totalMinutes % 60;
+    
+    if (minutes > 0) return `${hours} hr ${minutes} min`;
+    return `${hours} hr`;
+  }
+  
+  return '—';
 };
 
-// Function to handle returning customer to queue
-const handleReturnToQueue = async (customerId) => {
-  try {
-    const response = await fetch(`/api/queue/${customerId}/status`, {
-      method: 'PATCH',
-      headers: {
-        'Content-Type': 'application/json',
-        'Accept': 'application/json',
-      },
-      body: JSON.stringify({
-        status: 'waiting'
-      })
-    });
-
-    if (response.ok) {
-      const data = await response.json();
-      // Update your local state or refetch the queue
-      console.log('Customer returned to queue:', data);
-      // Optionally refresh the queue
-      // fetchQueue();
-    } else {
-      console.error('Failed to return customer to queue');
-    }
-  } catch (error) {
-    console.error('Error returning to queue:', error);
-  }
-};
-
-
-// Function to serve the next customer
-const handleServeCustomer = async () => {
-  try {
-    const response = await fetch('http://localhost:8000/api/queue/serve-next', {
-      method: 'POST', // Changed from PATCH to POST
-      headers: {
-        'Content-Type': 'application/json',
-        'Accept': 'application/json',
-      },
-      // No body needed since the API automatically determines the next customer
-    });
-
-    if (response.ok) {
-      const data = await response.json();
-      console.log('Now serving:', data.data.name);
-      // Refresh the queue data
-      fetchQueueData();
-      fetchServingCustomer();
-    } else {
-      const errorData = await response.json();
-      console.error('Failed to serve customer:', errorData.message);
-      // Show error message to user
-      alert(errorData.message || 'Failed to serve customer');
-    }
-  } catch (error) {
-    console.error('Error serving customer:', error);
-  }
-};
-
-
-// Function to handle cancelling a customer
-const handleCancelCustomer = async (customerId) => {
-  if (!confirm('Are you sure you want to cancel this customer?')) {
-    return;
-  }
-
-  try {
-    const response = await fetch(`/api/queue/${customerId}/status`, {
-      method: 'PATCH',
-      headers: {
-        'Content-Type': 'application/json',
-        'Accept': 'application/json',
-      },
-      body: JSON.stringify({
-        status: 'cancelled'
-      })
-    });
-
-    if (response.ok) {
-      const data = await response.json();
-      console.log('Customer cancelled:', data);
-      // Refresh the queue data
-      // fetchQueueData();
-    } else {
-      console.error('Failed to cancel customer');
-    }
-  } catch (error) {
-    console.error('Error cancelling customer:', error);
-  }
-};
-
-
-
-
-  // Only show full-page loading on initial load
+  // Show loading
   if (initialLoading) {
     return (
       <div className="flex items-center justify-center min-h-screen bg-[#FDFDFC] dark:bg-[#0a0a0a]">
@@ -284,23 +315,12 @@ const handleCancelCustomer = async (customerId) => {
                 </div>
               </div>
               <div className="flex items-center gap-3">
-                {/* Refresh button with spinner */}
                 <button
                   onClick={() => fetchQueueData(true)}
                   disabled={isRefreshing}
                   className="rounded-md bg-white/10 px-2.5 py-1.5 text-sm font-semibold text-white ring-1 ring-inset ring-white/5 hover:bg-white/20 disabled:opacity-50"
                 >
-                  {isRefreshing ? (
-                    <span className="flex items-center gap-2">
-                      <svg className="h-4 w-4 animate-spin" fill="none" viewBox="0 0 24 24">
-                        <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
-                        <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
-                      </svg>
-                      Refreshing...
-                    </span>
-                  ) : (
-                    'Refresh'
-                  )}
+                  {isRefreshing ? 'Refreshing...' : 'Refresh'}
                 </button>
                 
                 <button 
@@ -308,6 +328,14 @@ const handleCancelCustomer = async (customerId) => {
                   className="rounded-md bg-white/10 px-2.5 py-1.5 text-sm font-semibold text-white ring-1 ring-inset ring-white/5 hover:bg-white/20"
                 >
                   Add Customer
+                </button>
+                
+                <button 
+                  onClick={handleServeNext}
+                  disabled={queueCustomers.length === 0}
+                  className="rounded-md bg-green-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-green-700 disabled:opacity-50 disabled:cursor-not-allowed"
+                >
+                  Serve Next
                 </button>
               </div>
             </div>
@@ -323,61 +351,39 @@ const handleCancelCustomer = async (customerId) => {
                 <div className="mb-6 flex items-center justify-between">
                   <div className="flex items-center gap-2">
                     {servingCustomer ? (
-                        <div className="flex flex-col items-center gap-2">
-                          <span className="inline-flex items-center rounded-full bg-green-100 px-3 py-1 text-sm font-medium text-green-800 dark:bg-green-900 dark:text-green-100">
-                            <span className="mr-1.5 h-2 w-2 rounded-full bg-green-500"></span>
-                            {servingCustomer.name} is being served
-                          </span>
-                          <div className="flex gap-2">
-                            {/* Complete button - icon only */}
-                            <button
-                              onClick={() => handleCompleteServing(servingCustomer.id)}
-                              className="p-2 rounded-full bg-green-600 text-white hover:bg-green-700 focus:outline-none focus:ring-2 focus:ring-green-500 focus:ring-offset-2 transition-colors duration-200"
-                              title="Complete service"
-                            >
-                              <svg 
-                                className="h-5 w-5" 
-                                fill="none" 
-                                stroke="currentColor" 
-                                viewBox="0 0 24 24"
-                              >
-                                <path 
-                                  strokeLinecap="round" 
-                                  strokeLinejoin="round" 
-                                  strokeWidth={2} 
-                                  d="M5 13l4 4L19 7"
-                                />
-                              </svg>
-                            </button>
-
-                            {/* Return to queue button - icon only */}
-                            <button
-                              onClick={() => handleReturnToQueue(servingCustomer.id)}
-                              className="p-2 rounded-full bg-yellow-600 text-white hover:bg-yellow-700 focus:outline-none focus:ring-2 focus:ring-yellow-500 focus:ring-offset-2 transition-colors duration-200"
-                              title="Return to queue"
-                            >
-                              <svg 
-                                className="h-5 w-5" 
-                                fill="none" 
-                                stroke="currentColor" 
-                                viewBox="0 0 24 24"
-                              >
-                                <path 
-                                  strokeLinecap="round" 
-                                  strokeLinejoin="round" 
-                                  strokeWidth={2} 
-                                  d="M11 15l-3-3m0 0l3-3m-3 3h8M3 12a9 9 0 1118 0 9 9 0 01-18 0z"
-                                />
-                              </svg>
-                            </button>
-                          </div>
-                        </div>
-                      ) : (
-                        <span className="inline-flex items-center rounded-full bg-gray-100 px-3 py-1 text-sm font-medium text-gray-800 dark:bg-gray-900 dark:text-gray-100">
-                          <span className="mr-1.5 h-2 w-2 rounded-full bg-gray-500"></span>
-                          No one is being served
+                      <div className="flex flex-col items-center gap-2">
+                        <span className="inline-flex items-center rounded-full bg-green-100 px-3 py-1 text-sm font-medium text-green-800 dark:bg-green-900 dark:text-green-100">
+                          <span className="mr-1.5 h-2 w-2 rounded-full bg-green-500"></span>
+                          {servingCustomer.name} is being served
                         </span>
-                      )}
+                        <div className="flex gap-2">
+                          <button
+                            onClick={handleCompleteServing}
+                            className="p-2 rounded-full bg-green-600 text-white hover:bg-green-700"
+                            title="Complete service"
+                          >
+                            <svg className="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
+                            </svg>
+                          </button>
+
+                          <button
+                            onClick={() => handleReturnToQueue(servingCustomer.id)}
+                            className="p-2 rounded-full bg-yellow-600 text-white hover:bg-yellow-700"
+                            title="Return to queue"
+                          >
+                            <svg className="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M11 15l-3-3m0 0l3-3m-3 3h8M3 12a9 9 0 1118 0 9 9 0 01-18 0z" />
+                            </svg>
+                          </button>
+                        </div>
+                      </div>
+                    ) : (
+                      <span className="inline-flex items-center rounded-full bg-gray-100 px-3 py-1 text-sm font-medium text-gray-800 dark:bg-gray-900 dark:text-gray-100">
+                        <span className="mr-1.5 h-2 w-2 rounded-full bg-gray-500"></span>
+                        No one is being served
+                      </span>
+                    )}
                   </div>
                   
                   {/* Tab Bar */}
@@ -405,9 +411,8 @@ const handleCancelCustomer = async (customerId) => {
                   </div>
                 </div>
 
-                {/* Table Container with refresh indicator */}
+                {/* Table Container */}
                 <div className="relative overflow-hidden rounded-lg border border-[#19140035] dark:border-[#3E3E3A]">
-                  {/* Subtle loading indicator for background refresh */}
                   {isRefreshing && (
                     <div className="absolute top-0 left-0 right-0 h-0.5 bg-blue-500 animate-pulse"></div>
                   )}
@@ -417,88 +422,70 @@ const handleCancelCustomer = async (customerId) => {
                       <tr>
                         <th className="w-1/4 px-4 py-3 font-medium">Name</th>
                         <th className="w-1/4 px-4 py-3 font-medium">Arrival Time</th>
-                        <th className="w-1/4 px-4 py-3 font-medium">Priority</th>
+                        {activeTab === 'queue' ? (
+                          <th className="w-1/4 px-4 py-3 font-medium">Waiting Time</th>
+                        ) : null}
+                        <th className="w-1/4 px-4 py-3 font-medium">Original Priority</th>
+                        <th className="w-1/4 px-4 py-3 font-medium">Effective Priority</th>
                         <th className="w-1/4 px-4 py-3 font-medium">Status</th>
                         <th className="w-1/4 px-4 py-3 font-medium">Actions</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-[#19140035] dark:divide-[#3E3E3A]">
-                    {(activeTab === 'queue' ? queueCustomers : allCustomers).map((customer, index) => (
-                      <tr key={customer.id} className="hover:bg-[#19140005] dark:hover:bg-[#EDEDEC05]">
-                        <td className="px-4 py-3 font-medium text-[#1b1b18] dark:text-[#EDEDEC]">
-                          {customer.name}
-                        </td>
-                        <td className="px-4 py-3 text-[#1b1b18] dark:text-[#EDEDEC]">
-                          {activeTab === 'queue' 
-                            ? formatTime(customer.arrival_time)
-                            : formatDateTime(customer.arrival_time)
-                          }
-                        </td>
-                        <td className="px-4 py-3">
-                          {getPriorityBadge(customer.effective_priority)}
-                        </td>
-                        <td className="px-4 py-3">
-                          <span className={`inline-flex rounded-full px-2 py-1 text-xs font-medium ${getStatusBadge(customer.status)}`}>
-                            {customer.status.split('_').map(word => 
-                              word.charAt(0).toUpperCase() + word.slice(1)
-                            ).join(' ')}
-                          </span>
-                        </td>
-                        <td className="px-4 py-3">
-                        {activeTab === 'queue' && (
-                          <div className="flex items-center gap-2">
-                            {/* Serve button - only for first customer in queue */}
-                            {index === 0 && (
-                              <button
-                                onClick={() => handleServeCustomer(customer.id)}
-                                className="p-1.5 rounded-md bg-green-600 text-white hover:bg-green-700 focus:outline-none focus:ring-2 focus:ring-green-500 focus:ring-offset-2 transition-colors duration-200"
-                                title="Serve this customer"
-                              >
-                                <svg 
-                                  className="h-4 w-4" 
-                                  fill="none" 
-                                  stroke="currentColor" 
-                                  viewBox="0 0 24 24"
+                      {(activeTab === 'queue' ? queueCustomers : allCustomers).length === 0 ? (
+                        <tr>
+                          <td colSpan="6" className="px-4 py-8 text-center text-gray-500 dark:text-gray-400">
+                            {activeTab === 'queue' ? 'No customers in queue' : 'No customers found'}
+                          </td>
+                        </tr>
+                      ) : (
+                        (activeTab === 'queue' ? queueCustomers : allCustomers).map((customer) => (
+                          <tr key={customer.id} className="hover:bg-[#19140005] dark:hover:bg-[#EDEDEC05]">
+                            <td className="px-4 py-3 font-medium text-[#1b1b18] dark:text-[#EDEDEC]">
+                              {customer.name}
+                            </td>
+                            <td className="px-4 py-3 text-[#1b1b18] dark:text-[#EDEDEC]">
+                              {activeTab === 'queue' 
+                                ? formatTime(customer.arrival_time)
+                                : formatDateTime(customer.arrival_time)
+                              }
+                            </td>
+                             {activeTab === 'queue' ? (
+                                  <span className="inline-flex items-center gap-1 text-[#1b1b18] dark:text-[#EDEDEC]">
+                                    <svg className="h-4 w-4 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
+                                    </svg>
+                                    {formatWaitingTime(customer.waiting_time)}
+                                  </span>
+                                ):null }
+                            <td className="px-4 py-3">
+                              {getPriorityBadge(customer.original_priority)}
+                            </td>
+                            <td className="px-4 py-3">
+                              {getPriorityBadge(customer.effective_priority)}
+                            </td>
+                            <td className="px-4 py-3">
+                              <span className={`inline-flex rounded-full px-2 py-1 text-xs font-medium ${getStatusBadge(customer.status)}`}>
+                                {getStatusLabel(customer.status)}
+                              </span>
+                            </td>
+                            <td className="px-4 py-3">
+                              {activeTab === 'queue' && (
+                                <button
+                                  onClick={() => handleCancelCustomer(customer.id)}
+                                  className="p-1.5 rounded-md bg-red-600 text-white hover:bg-red-700"
+                                  title="Cancel this customer"
                                 >
-                                  <path 
-                                    strokeLinecap="round" 
-                                    strokeLinejoin="round" 
-                                    strokeWidth={2} 
-                                    d="M13 10V3L4 14h7v7l9-11h-7z"
-                                  />
-                                </svg>
-                              </button>
-                            )}
-                            
-                            {/* Cancel button - for all customers in queue */}
-                            <button
-                              onClick={() => handleCancelCustomer(customer.id)}
-                              className="p-1.5 rounded-md bg-red-600 text-white hover:bg-red-700 focus:outline-none focus:ring-2 focus:ring-red-500 focus:ring-offset-2 transition-colors duration-200"
-                              title="Cancel this customer"
-                            >
-                              <svg 
-                                className="h-4 w-4" 
-                                fill="none" 
-                                stroke="currentColor" 
-                                viewBox="0 0 24 24"
-                              >
-                                <path 
-                                  strokeLinecap="round" 
-                                  strokeLinejoin="round" 
-                                  strokeWidth={2} 
-                                  d="M6 18L18 6M6 6l12 12"
-                                />
-                              </svg>
-                            </button>
-                          </div>
-                        )}
-                        {activeTab !== 'queue' && (
-                          <span className="text-xs text-gray-400 dark:text-gray-500">—</span>
-                        )}
-                      </td>
-                      </tr>
-                    ))}
-                  </tbody>
+                                  <svg className="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+                                  </svg>
+                                </button>
+                              )}
+                            </td>
+                          </tr>
+                        ))
+                      )}
+                    </tbody>
                   </table>
                 </div>
               </div>
@@ -516,7 +503,7 @@ const handleCancelCustomer = async (customerId) => {
 
       {/* Toast Container */}
       <Toaster 
-        position="bottom-center"
+        position="bottom-right"
         toastOptions={{
           duration: 4000,
           style: {
@@ -524,20 +511,6 @@ const handleCancelCustomer = async (customerId) => {
             color: '#fff',
             padding: '16px',
             borderRadius: '8px',
-          },
-          success: {
-            duration: 3000,
-            iconTheme: {
-              primary: '#4ade80',
-              secondary: '#fff',
-            },
-          },
-          error: {
-            duration: 5000,
-            iconTheme: {
-              primary: '#ef4444',
-              secondary: '#fff',
-            },
           },
         }}
       />
@@ -605,13 +578,11 @@ function AddCustomerModal({ isModalOpen, setIsModalOpen, onCustomerAdded }) {
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center">
-      {/* Backdrop */}
       <div 
         className="absolute inset-0 bg-black bg-opacity-50"
         onClick={() => setIsModalOpen(false)}
       ></div>
       
-      {/* Modal Content */}
       <div className="relative w-full max-w-md rounded-lg bg-white p-6 shadow-xl dark:bg-[#1a1a1a]">
         <div className="mb-4 flex items-center justify-between">
           <h2 className="text-lg font-semibold text-[#1b1b18] dark:text-[#EDEDEC]">

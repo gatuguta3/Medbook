@@ -14,9 +14,7 @@ class CustomerController extends Controller
      */
     public function index()
     {
-        $customers = Customer::orderBy('effective_priority', 'asc')
-                            ->orderBy('arrival_time', 'asc')
-                            ->get();
+        $customers = Customer::get();
         
         return response()->json([
             'success' => true,
