@@ -32,7 +32,7 @@ class CustomerController extends Controller
             'arrival_time' => 'required|date',
             'original_priority' => 'required|integer|min:1',
             'effective_priority' => 'required|integer|min:1',
-            'status' => 'required|string|in:waiting,being_served,cancelled,completed' // Fixed: underscore
+            'status' => 'required|integer|min:0',
         ]);
 
         if ($validator->fails()) {
@@ -45,7 +45,7 @@ class CustomerController extends Controller
         // Check for duplicate submission (same name within last 5 seconds)
         $duplicate = Customer::where('name', $request->name)
             ->where('arrival_time', '>=', Carbon::now()->subSeconds(5))
-            ->where('status', 'waiting')
+            ->where('status', 0)
             ->first();
 
         if ($duplicate) {

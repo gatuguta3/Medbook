@@ -17,7 +17,7 @@ Route::apiResource('customers', CustomerController::class);
 // Queue routes
 Route::prefix('queue')->group(function () {
     Route::get('/', [QueueController::class, 'index']);
-    Route::post('/serve-next', [QueueController::class, 'serveNext']);
+    Route::patch('/serve-next', [QueueController::class, 'serveNext']);
     Route::post('/complete-current', [QueueController::class, 'completeCurrent']);
     Route::post('/refresh', [QueueController::class, 'refreshQueue']);
     Route::get('/stats', [QueueController::class, 'getStats']);

@@ -11,11 +11,11 @@ use Carbon\Carbon;
 
 class QueueController extends Controller
 {
-    // Status constants
-    const STATUS_WAITING = 'waiting';
-    const STATUS_BEING_SERVED = 'being_served';
-    const STATUS_COMPLETED = 'completed';
-    const STATUS_CANCELLED = 'cancelled';
+   // Status constants (INTEGERS - matching priorities)
+    const STATUS_WAITING = 0;
+    const STATUS_BEING_SERVED = 1;
+    const STATUS_COMPLETED = 2;
+    const STATUS_CANCELLED = 3;
 
     // Priority constants (INTEGERS)
     const PRIORITY_NORMAL = 1;
@@ -26,22 +26,18 @@ class QueueController extends Controller
      * Display the current queue
      * GET /api/queue
      */
-    public function index()
+   public function index()
     {
         try {
-            // Refresh queue if needed (every 30 seconds)
             $this->autoRefreshQueue();
 
-            // Get currently serving customer
             $serving = Customer::where('status', self::STATUS_BEING_SERVED)
                 ->first();
             
-            // Format serving customer with waiting time
             if ($serving) {
                 $serving = $this->formatCustomerWithWaitingTime($serving);
             }
 
-            // Get the ordered queue (waiting customers only)
             $queue = $this->getOrderedQueue();
 
             return response()->json([
@@ -56,15 +52,10 @@ class QueueController extends Controller
                 ]
             ], 200);
         } catch (\Exception $e) {
-            Log::error('Queue index error: ' . $e->getMessage(), [
-                'file' => $e->getFile(),
-                'line' => $e->getLine()
-            ]);
-            
+            Log::error('Queue index error: ' . $e->getMessage());
             return response()->json([
                 'success' => false,
-                'message' => 'Error loading queue',
-                'error' => $e->getMessage()
+                'message' => 'Error loading queue'
             ], 500);
         }
     }
@@ -72,7 +63,7 @@ class QueueController extends Controller
     /**
      * Get ordered queue with waiting time calculated
      */
-    private function getOrderedQueue()
+      private function getOrderedQueue()
     {
         try {
             $customers = Customer::where('status', self::STATUS_WAITING)
@@ -80,7 +71,6 @@ class QueueController extends Controller
                 ->orderBy('arrival_time', 'asc')
                 ->get();
             
-            // Transform each customer to include waiting time
             return $customers->map(function ($customer) {
                 return $this->formatCustomerWithWaitingTime($customer);
             });
@@ -89,22 +79,20 @@ class QueueController extends Controller
             return collect([]);
         }
     }
-
     /**
      * Format customer with waiting time
      */
-    private function formatCustomerWithWaitingTime($customer)
+      private function formatCustomerWithWaitingTime($customer)
     {
         $waitingTime = null;
         
-        // Only calculate waiting time for waiting customers
         if ($customer->status === self::STATUS_WAITING) {
             $waitingTime = $this->calculateWaitingTime($customer);
         }
         
-        // Convert to array and add waiting time
         $customerData = $customer->toArray();
         $customerData['waiting_time'] = $waitingTime;
+        $customerData['status_label'] = $this->getStatusLabel($customer->status);
         
         return $customerData;
     }
@@ -125,7 +113,7 @@ class QueueController extends Controller
                 ];
             }
 
-            $waitingMinutes = (int) floor( $arrivalTime->diffInMinutes(now()));
+            $waitingMinutes = (int) floor($arrivalTime->diffInMinutes(now()));
             
             return [
                 'minutes' => $waitingMinutes,
@@ -149,6 +137,8 @@ class QueueController extends Controller
      */
     private function formatWaitingTime($minutes)
     {
+        $minutes = (int) floor($minutes);
+        
         if ($minutes < 1) {
             return 'Just arrived';
         }
@@ -167,18 +157,28 @@ class QueueController extends Controller
         return $hours . ' hr';
     }
 
+
+     private function getStatusLabel($status)
+    {
+        $labels = [
+            self::STATUS_WAITING => 'Waiting',
+            self::STATUS_BEING_SERVED => 'Being Served',
+            self::STATUS_COMPLETED => 'Completed',
+            self::STATUS_CANCELLED => 'Cancelled',
+        ];
+        
+        return $labels[$status] ?? 'Unknown';
+    }
+
     /**
      * Auto refresh queue every 30 seconds
      */
     private function autoRefreshQueue()
     {
         try {
-            // Get last refresh time from cache
             $lastRefresh = Cache::get('queue_last_refresh_time');
             
-            // If no cache or invalid cache, set to null (will refresh)
             if ($lastRefresh) {
-                // Try to parse the cached time
                 try {
                     if (is_string($lastRefresh)) {
                         $lastRefresh = Carbon::parse($lastRefresh);
@@ -190,10 +190,9 @@ class QueueController extends Controller
                 }
             }
 
-            $refreshInterval = 30; // seconds
+            $refreshInterval = 30;
             $shouldRefresh = false;
 
-            // Check if we need to refresh
             if (!$lastRefresh) {
                 $shouldRefresh = true;
             } else {
@@ -210,7 +209,6 @@ class QueueController extends Controller
             if ($shouldRefresh) {
                 $this->refreshQueuePriorities();
                 
-                // Store timestamps as strings to avoid serialization issues
                 Cache::put('queue_last_refresh_time', now()->toDateTimeString(), 60);
                 Cache::put('queue_last_refresh', now()->toDateTimeString(), 60);
                 Cache::put('queue_next_refresh', now()->addSeconds($refreshInterval)->toDateTimeString(), 60);
@@ -339,15 +337,18 @@ class QueueController extends Controller
                 return response()->json([
                     'success' => false,
                     'message' => 'Customer ' . $currentServing->name . ' is currently being served',
-                    'data' => $currentServing
+                    'data' => $this->formatCustomerWithWaitingTime($currentServing)
                 ], 422);
             }
 
-            // Refresh queue before serving
+            // Refresh queue priorities before serving
             $this->refreshQueuePriorities();
 
-            // Get next customer based on priority
-            $nextCustomer = $this->getNextCustomer();
+            // Get the next customer using the same ordering as the queue
+            $nextCustomer = Customer::where('status', self::STATUS_WAITING)
+                ->orderBy('effective_priority', 'desc')
+                ->orderBy('arrival_time', 'asc')
+                ->first();
 
             if (!$nextCustomer) {
                 return response()->json([
@@ -372,10 +373,13 @@ class QueueController extends Controller
             return response()->json([
                 'success' => true,
                 'message' => 'Now serving: ' . $nextCustomer->name,
-                'data' => $nextCustomer->fresh()
+                'data' => $this->formatCustomerWithWaitingTime($nextCustomer->fresh())
             ], 200);
         } catch (\Exception $e) {
-            Log::error('Serve next error: ' . $e->getMessage());
+            Log::error('Serve next error: ' . $e->getMessage(), [
+                'file' => $e->getFile(),
+                'line' => $e->getLine()
+            ]);
             return response()->json([
                 'success' => false,
                 'message' => 'Error serving next customer'
@@ -420,22 +424,6 @@ class QueueController extends Controller
                 'success' => false,
                 'message' => 'Error completing service'
             ], 500);
-        }
-    }
-
-    /**
-     * Get the next customer to be served
-     */
-    private function getNextCustomer()
-    {
-        try {
-            return Customer::where('status', self::STATUS_WAITING)
-                ->orderBy('effective_priority', 'desc')
-                ->orderBy('arrival_time', 'asc')
-                ->first();
-        } catch (\Exception $e) {
-            Log::error('Get next customer error: ' . $e->getMessage());
-            return null;
         }
     }
 
@@ -524,7 +512,7 @@ class QueueController extends Controller
 
             return response()->json([
                 'success' => true,
-                'data' => $customer
+                'data' => $this->formatCustomerWithWaitingTime($customer)
             ], 200);
         } catch (\Exception $e) {
             Log::error('Show customer error: ' . $e->getMessage());
@@ -539,57 +527,70 @@ class QueueController extends Controller
      * Update customer
      * PUT/PATCH /api/queue/{id}
      */
-    public function update(Request $request, $id)
-    {
-        try {
-            $customer = Customer::find($id);
+      public function update(Request $request, $id)
+{
+    try {
+        $customer = Customer::find($id);
 
-            if (!$customer) {
-                return response()->json([
-                    'success' => false,
-                    'message' => 'Customer not found'
-                ], 404);
-            }
-
-            $validator = Validator::make($request->all(), [
-                'name' => 'sometimes|string|max:255',
-                'priority' => 'sometimes|integer|in:1,2,3',
-                'status' => 'sometimes|in:waiting,being_served,completed,cancelled'
-            ]);
-
-            if ($validator->fails()) {
-                return response()->json([
-                    'success' => false,
-                    'errors' => $validator->errors()
-                ], 422);
-            }
-
-            if ($request->has('priority')) {
-                $customer->original_priority = $request->priority;
-                $customer->effective_priority = $request->priority;
-            }
-
-            if ($request->has('status')) {
-                $customer->status = $request->status;
-            }
-
-            $customer->save();
-
-            Cache::forget('queue_last_refresh_time');
-
-            return response()->json([
-                'success' => true,
-                'message' => 'Customer updated successfully',
-                'data' => $customer
-            ], 200);
-        } catch (\Exception $e) {
-            Log::error('Update customer error: ' . $e->getMessage());
+        if (!$customer) {
             return response()->json([
                 'success' => false,
-                'message' => 'Error updating customer'
-            ], 500);
+                'message' => 'Customer not found'
+            ], 404);
         }
+
+        $validator = Validator::make($request->all(), [
+            'name' => 'sometimes|string|max:255',
+            'priority' => 'sometimes|integer|in:1,2,3',
+            'status' => 'sometimes|integer|in:0,1,2,3'
+        ]);
+
+        if ($validator->fails()) {
+            return response()->json([
+                'success' => false,
+                'errors' => $validator->errors()
+            ], 422);
+        }
+
+        // Update priority if provided
+        if ($request->has('priority')) {
+            $customer->original_priority = (int)$request->priority;
+            $customer->effective_priority = (int)$request->priority;
+        }
+
+        // Update status if provided (WITHOUT service timestamps)
+        if ($request->has('status')) {
+            $customer->status = (int)$request->status;
+        }
+
+        // Update name if provided
+        if ($request->has('name')) {
+            $customer->name = $request->name;
+        }
+
+        $customer->save();
+
+        // Clear queue cache
+        Cache::forget('queue_last_refresh_time');
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Customer updated successfully',
+            'data' => $this->formatCustomerWithWaitingTime($customer->fresh())
+        ], 200);
+    } catch (\Exception $e) {
+        Log::error('Update customer error: ' . $e->getMessage(), [
+            'customer_id' => $id,
+            'file' => $e->getFile(),
+            'line' => $e->getLine()
+        ]);
+        
+        return response()->json([
+            'success' => false,
+            'message' => 'Error updating customer: ' . $e->getMessage()
+        ], 500);
     }
+}
 
     /**
      * Delete customer

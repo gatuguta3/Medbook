@@ -91,19 +91,21 @@ function RegistrationForm() {
     }
   };
 
-  // Handle serving next customer
-  const handleServeNext = async () => {
-    try {
-      console.log('Serving next customer...');
+  // Handle serving a specific customer (PATCH to update status)
+  const handleServeCustomer = async (customerId) => {
+      try {
+        const response = await axios.patch(
+          `${API_BASE_URL}/queue/${customerId}`,
+          { status: STATUS.BEING_SERVED },  // Send integer instead of string
+          {
+            headers: {
+              'Content-Type': 'application/json',
+              'Accept': 'application/json'
+            }
+          }
+        );
       
-      const response = await axios.post(`${API_BASE_URL}/queue/serve-next`, {}, {
-        headers: {
-          'Content-Type': 'application/json',
-          'Accept': 'application/json'
-        }
-      });
-      
-      console.log('Serve next response:', response.data);
+      console.log('Serve response:', response.data);
       
       if (response.data.success) {
         toast.success(`Now serving: ${response.data.data.name}`);
@@ -111,16 +113,13 @@ function RegistrationForm() {
         await fetchAllCustomers();
       }
     } catch (error) {
-      console.error('Error serving next:', error);
+      console.error('Error serving customer:', error);
       
       if (error.response) {
-        // Server responded with error
-        toast.error(error.response.data.message || 'Failed to serve next customer');
+        toast.error(error.response.data.message || 'Failed to serve customer');
       } else if (error.request) {
-        // No response received
         toast.error('No response from server. Check if backend is running.');
       } else {
-        // Request setup error
         toast.error('Error making request');
       }
     }
@@ -131,7 +130,9 @@ function RegistrationForm() {
     try {
       console.log('Completing current service...');
       
-      const response = await axios.post(`${API_BASE_URL}/queue/complete-current`, {}, {
+      const response = await axios.patch(`${API_BASE_URL}/queue/${servingCustomer.id}`, {
+        status: STATUS.COMPLETED
+      }, {
         headers: {
           'Content-Type': 'application/json',
           'Accept': 'application/json'
@@ -160,7 +161,7 @@ function RegistrationForm() {
   const handleReturnToQueue = async (customerId) => {
     try {
       const response = await axios.patch(`${API_BASE_URL}/queue/${customerId}`, {
-        status: 'waiting'
+        status: 0
       }, {
         headers: {
           'Content-Type': 'application/json',
@@ -202,25 +203,33 @@ function RegistrationForm() {
   // Get status badge
   const getStatusBadge = (status) => {
     const statusStyles = {
-      waiting: 'bg-yellow-100 text-yellow-800 dark:bg-yellow-900/20 dark:text-yellow-300',
-      being_served: 'bg-blue-100 text-blue-800 dark:bg-blue-900/20 dark:text-blue-300',
-      completed: 'bg-green-100 text-green-800 dark:bg-green-900/20 dark:text-green-300',
-      cancelled: 'bg-red-100 text-red-800 dark:bg-red-900/20 dark:text-red-300',
+      0: 'bg-yellow-100 text-yellow-800 dark:bg-yellow-900/20 dark:text-yellow-300',
+      1: 'bg-blue-100 text-blue-800 dark:bg-blue-900/20 dark:text-blue-300',
+      2: 'bg-green-100 text-green-800 dark:bg-green-900/20 dark:text-green-300',
+      3: 'bg-red-100 text-red-800 dark:bg-red-900/20 dark:text-red-300',
     };
     
     return statusStyles[status] || statusStyles.waiting;
   };
 
-  // Get status label
-  const getStatusLabel = (status) => {
-    const labels = {
-      waiting: 'Waiting',
-      being_served: 'Being Served',
-      completed: 'Completed',
-      cancelled: 'Cancelled',
-    };
-    return labels[status] || status;
+    const STATUS = {
+    WAITING: 0,
+    BEING_SERVED: 1,
+    COMPLETED: 2,
+    CANCELLED: 3,
   };
+  
+  const getStatusLabel = (status) => {
+  const labels = {
+    [STATUS.WAITING]: 'Waiting',
+    [STATUS.BEING_SERVED]: 'Being Served',
+    [STATUS.COMPLETED]: 'Completed',
+    [STATUS.CANCELLED]: 'Cancelled',
+  };
+  return labels[status] || 'Unknown';
+};
+
+ 
 
   // Format time
   const formatTime = (dateString) => {
@@ -263,32 +272,28 @@ function RegistrationForm() {
     );
   };
 
-
-  
-
-const formatWaitingTime = (waitingTime) => {
-  if (!waitingTime) return '—';
-  
-  if (waitingTime.human_readable) {
-    return waitingTime.human_readable;
-  }
-  
-  if (waitingTime.minutes !== undefined) {
-    // Round to nearest whole number
-    const totalMinutes = Math.floor(waitingTime.minutes);
+  const formatWaitingTime = (waitingTime) => {
+    if (!waitingTime) return '—';
     
-    if (totalMinutes < 1) return 'Just arrived';
-    if (totalMinutes < 60) return `${totalMinutes} min`;
+    if (waitingTime.human_readable) {
+      return waitingTime.human_readable;
+    }
     
-    const hours = Math.floor(totalMinutes / 60);
-    const minutes = totalMinutes % 60;
+    if (waitingTime.minutes !== undefined) {
+      const totalMinutes = Math.floor(waitingTime.minutes);
+      
+      if (totalMinutes < 1) return 'Just arrived';
+      if (totalMinutes < 60) return `${totalMinutes} min`;
+      
+      const hours = Math.floor(totalMinutes / 60);
+      const minutes = totalMinutes % 60;
+      
+      if (minutes > 0) return `${hours} hr ${minutes} min`;
+      return `${hours} hr`;
+    }
     
-    if (minutes > 0) return `${hours} hr ${minutes} min`;
-    return `${hours} hr`;
-  }
-  
-  return '—';
-};
+    return '—';
+  };
 
   // Show loading
   if (initialLoading) {
@@ -328,14 +333,6 @@ const formatWaitingTime = (waitingTime) => {
                   className="rounded-md bg-white/10 px-2.5 py-1.5 text-sm font-semibold text-white ring-1 ring-inset ring-white/5 hover:bg-white/20"
                 >
                   Add Customer
-                </button>
-                
-                <button 
-                  onClick={handleServeNext}
-                  disabled={queueCustomers.length === 0}
-                  className="rounded-md bg-green-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-green-700 disabled:opacity-50 disabled:cursor-not-allowed"
-                >
-                  Serve Next
                 </button>
               </div>
             </div>
@@ -422,9 +419,9 @@ const formatWaitingTime = (waitingTime) => {
                       <tr>
                         <th className="w-1/4 px-4 py-3 font-medium">Name</th>
                         <th className="w-1/4 px-4 py-3 font-medium">Arrival Time</th>
-                        {activeTab === 'queue' ? (
+                        {activeTab === 'queue' && (
                           <th className="w-1/4 px-4 py-3 font-medium">Waiting Time</th>
-                        ) : null}
+                        )}
                         <th className="w-1/4 px-4 py-3 font-medium">Original Priority</th>
                         <th className="w-1/4 px-4 py-3 font-medium">Effective Priority</th>
                         <th className="w-1/4 px-4 py-3 font-medium">Status</th>
@@ -434,14 +431,19 @@ const formatWaitingTime = (waitingTime) => {
                     <tbody className="divide-y divide-[#19140035] dark:divide-[#3E3E3A]">
                       {(activeTab === 'queue' ? queueCustomers : allCustomers).length === 0 ? (
                         <tr>
-                          <td colSpan="6" className="px-4 py-8 text-center text-gray-500 dark:text-gray-400">
+                          <td colSpan={activeTab === 'queue' ? 7 : 6} className="px-4 py-8 text-center text-gray-500 dark:text-gray-400">
                             {activeTab === 'queue' ? 'No customers in queue' : 'No customers found'}
                           </td>
                         </tr>
                       ) : (
-                        (activeTab === 'queue' ? queueCustomers : allCustomers).map((customer) => (
-                          <tr key={customer.id} className="hover:bg-[#19140005] dark:hover:bg-[#EDEDEC05]">
+                        (activeTab === 'queue' ? queueCustomers : allCustomers).map((customer, index) => (
+                          <tr key={customer.id} className={`hover:bg-[#19140005] dark:hover:bg-[#EDEDEC05] ${index === 0 && activeTab === 'queue' && !servingCustomer ? 'bg-blue-50 dark:bg-blue-900/10' : ''}`}>
                             <td className="px-4 py-3 font-medium text-[#1b1b18] dark:text-[#EDEDEC]">
+                              {index === 0 && activeTab === 'queue' && !servingCustomer && (
+                                <span className="mr-2 inline-flex items-center rounded-full bg-blue-100 px-2 py-0.5 text-xs font-medium text-blue-800 dark:bg-blue-900 dark:text-blue-100">
+                                  Next
+                                </span>
+                              )}
                               {customer.name}
                             </td>
                             <td className="px-4 py-3 text-[#1b1b18] dark:text-[#EDEDEC]">
@@ -450,14 +452,16 @@ const formatWaitingTime = (waitingTime) => {
                                 : formatDateTime(customer.arrival_time)
                               }
                             </td>
-                             {activeTab === 'queue' ? (
-                                  <span className="inline-flex items-center gap-1 text-[#1b1b18] dark:text-[#EDEDEC]">
-                                    <svg className="h-4 w-4 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
-                                    </svg>
-                                    {formatWaitingTime(customer.waiting_time)}
-                                  </span>
-                                ):null }
+                            {activeTab === 'queue' && (
+                              <td className="px-4 py-3">
+                                <span className="inline-flex items-center gap-1 text-[#1b1b18] dark:text-[#EDEDEC]">
+                                  <svg className="h-4 w-4 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
+                                  </svg>
+                                  {formatWaitingTime(customer.waiting_time)}
+                                </span>
+                              </td>
+                            )}
                             <td className="px-4 py-3">
                               {getPriorityBadge(customer.original_priority)}
                             </td>
@@ -471,15 +475,31 @@ const formatWaitingTime = (waitingTime) => {
                             </td>
                             <td className="px-4 py-3">
                               {activeTab === 'queue' && (
-                                <button
-                                  onClick={() => handleCancelCustomer(customer.id)}
-                                  className="p-1.5 rounded-md bg-red-600 text-white hover:bg-red-700"
-                                  title="Cancel this customer"
-                                >
-                                  <svg className="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
-                                  </svg>
-                                </button>
+                                <div className="flex items-center gap-2">
+                                  {/* Serve button - only on first customer and only if no one is being served */}
+                                  {index === 0 && !servingCustomer && (
+                                    <button
+                                      onClick={() => handleServeCustomer(customer.id)}
+                                      className="p-1.5 rounded-md bg-green-600 text-white hover:bg-green-700 focus:outline-none focus:ring-2 focus:ring-green-500 focus:ring-offset-2 transition-colors duration-200"
+                                      title="Serve this customer"
+                                    >
+                                      <svg className="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 10V3L4 14h7v7l9-11h-7z" />
+                                      </svg>
+                                    </button>
+                                  )}
+                                  
+                                  {/* Cancel button */}
+                                  <button
+                                    onClick={() => handleCancelCustomer(customer.id)}
+                                    className="p-1.5 rounded-md bg-red-600 text-white hover:bg-red-700 focus:outline-none focus:ring-2 focus:ring-red-500 focus:ring-offset-2 transition-colors duration-200"
+                                    title="Cancel this customer"
+                                  >
+                                    <svg className="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+                                    </svg>
+                                  </button>
+                                </div>
                               )}
                             </td>
                           </tr>
@@ -518,7 +538,7 @@ const formatWaitingTime = (waitingTime) => {
   );
 }
 
-// Separate Modal Component
+// Separate Modal Component (unchanged)
 function AddCustomerModal({ isModalOpen, setIsModalOpen, onCustomerAdded }) {
   const [formData, setFormData] = useState({
     name: '',
@@ -535,7 +555,7 @@ function AddCustomerModal({ isModalOpen, setIsModalOpen, onCustomerAdded }) {
       arrival_time: new Date().toISOString(),
       original_priority: parseInt(formData.priority),
       effective_priority: parseInt(formData.priority),
-      status: 'waiting'
+      status: 0
     };
 
     try {
