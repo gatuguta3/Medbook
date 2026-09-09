@@ -418,7 +418,8 @@ function RegistrationForm() {
                     <thead className="bg-[#1914000a] dark:bg-[#EDEDEC0a]">
                       <tr>
                         <th className="w-1/4 px-4 py-3 font-medium">Name</th>
-                        <th className="w-1/4 px-4 py-3 font-medium">Arrival Time</th>
+                        <th className="w-1/4 px-4 py-3 font-medium">Service Type</th>
+                        <th className="w-1/4 px-4 py-3 font-medium">Arrival Time</th>                        
                         {activeTab === 'queue' && (
                           <th className="w-1/4 px-4 py-3 font-medium">Waiting Time</th>
                         )}
@@ -431,7 +432,7 @@ function RegistrationForm() {
                     <tbody className="divide-y divide-[#19140035] dark:divide-[#3E3E3A]">
                       {(activeTab === 'queue' ? queueCustomers : allCustomers).length === 0 ? (
                         <tr>
-                          <td colSpan={activeTab === 'queue' ? 7 : 6} className="px-4 py-8 text-center text-gray-500 dark:text-gray-400">
+                          <td colSpan={activeTab === 'queue' ? 8 : 7} className="px-4 py-8 text-center text-gray-500 dark:text-gray-400">
                             {activeTab === 'queue' ? 'No customers in queue' : 'No customers found'}
                           </td>
                         </tr>
@@ -445,6 +446,9 @@ function RegistrationForm() {
                                 </span>
                               )}
                               {customer.name}
+                            </td>
+                            <td className="px-4 py-3 text-[#1b1b18] dark:text-[#EDEDEC]">
+                              {customer.service_type}
                             </td>
                             <td className="px-4 py-3 text-[#1b1b18] dark:text-[#EDEDEC]">
                               {activeTab === 'queue' 
@@ -542,6 +546,7 @@ function RegistrationForm() {
 function AddCustomerModal({ isModalOpen, setIsModalOpen, onCustomerAdded }) {
   const [formData, setFormData] = useState({
     name: '',
+    service_type: 'general',  // Default service type
     priority: 1
   });
   const [isLoading, setIsLoading] = useState(false);
@@ -555,7 +560,8 @@ function AddCustomerModal({ isModalOpen, setIsModalOpen, onCustomerAdded }) {
       arrival_time: new Date().toISOString(),
       original_priority: parseInt(formData.priority),
       effective_priority: parseInt(formData.priority),
-      status: 0
+      status: 0,
+      service_type: formData.service_type
     };
 
     try {
@@ -632,6 +638,26 @@ function AddCustomerModal({ isModalOpen, setIsModalOpen, onCustomerAdded }) {
               placeholder="Enter customer name"
               autoFocus
             />
+          </div>
+
+           <div>
+            <label className="mb-1 block text-sm font-medium text-[#1b1b18] dark:text-[#EDEDEC]">
+              Service Type
+            </label>
+            <select
+              value={formData.service_type}
+              onChange={(e) => setFormData({...formData, service_type: e.target.value})}
+              className="w-full rounded-md border border-[#19140035] px-3 py-2 text-sm text-[#1b1b18] focus:border-[#1915014a] focus:outline-none dark:border-[#3E3E3A] dark:bg-[#0a0a0a] dark:text-[#EDEDEC] dark:focus:border-[#62605b]"
+              required
+            >
+              <option value="general">General Consultation</option>
+              <option value="follow_up">Follow-up Visit</option>
+              <option value="prescription">Prescription Refill</option>
+              <option value="lab_test">Lab Test</option>
+              <option value="emergency">Emergency</option>
+              <option value="vaccination">Vaccination</option>
+              <option value="checkup">Regular Check-up</option>
+            </select>
           </div>
           
           <div>

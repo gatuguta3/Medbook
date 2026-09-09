@@ -12,6 +12,7 @@ class Customer extends Model
     protected $fillable = [
         'name',
         'arrival_time',
+        'service_type',
         'original_priority',
         'effective_priority',
         'status',
@@ -33,6 +34,14 @@ class Customer extends Model
     const STATUS_BEING_SERVED = 1;
     const STATUS_COMPLETED = 2;
     const STATUS_CANCELLED = 3;
+
+      // Service type constants (optional - you can use strings)
+    const SERVICE_GENERAL = 'general';
+    const SERVICE_CONSULTATION = 'consultation';
+    const SERVICE_FOLLOW_UP = 'follow_up';
+    const SERVICE_EMERGENCY = 'emergency';
+    const SERVICE_PRESCRIPTION = 'prescription';
+    const SERVICE_LAB_TEST = 'lab_test';
 
     // Helper methods
     public function isWaiting()

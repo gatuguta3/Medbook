@@ -29,6 +29,7 @@ class CustomerController extends Controller
     {
         $validator = Validator::make($request->all(), [
             'name' => 'required|string|max:255',
+            'service_type' => 'required|string|max:50',
             'arrival_time' => 'required|date',
             'original_priority' => 'required|integer|min:1',
             'effective_priority' => 'required|integer|min:1',
@@ -43,7 +44,7 @@ class CustomerController extends Controller
         }
 
         // Check for duplicate submission (same name within last 5 seconds)
-        $duplicate = Customer::where('name', $request->name)
+        $duplicate = Customer::where('name', $request->name)            
             ->where('arrival_time', '>=', Carbon::now()->subSeconds(5))
             ->where('status', 0)
             ->first();
