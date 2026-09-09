@@ -28,12 +28,19 @@ All the API'S provided in the backend consist of functionality and  CRUD operati
 - For styling I went with TAILWIND CSS  since its my most preffered styling library
 
 ## Testing
+
+-Wrote a couple of unit tests for :
+        Queue controller
+        Customer model
+-Most of the tests were developed using LLMs
  FRONTEND
     I made test data that i used to test error handling state management and whether my page was robust
 
  BACKEND
     After creating the backend I made tests using curl on my terminal to see my api responses
     Made changes to my conditions to see if my controller worked well
+
+
 
 ## Completeness of work , Assumptions and Limitations
 - The assignment itself is wholly complete in regards with the assesment documentation provided . But I highly believe there is still room for improvement to   make the small solution more robust
